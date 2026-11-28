@@ -101,7 +101,13 @@ export function useRecorder(stream: MediaStream | null): UseRecorderResult {
 
     recorderRef.current = recorder;
     startedAtRef.current = performance.now();
-    recorder.start(250);
+    try {
+      recorder.start(250);
+    } catch {
+      // e.g. the track ended between permission and start - surface it
+      // through the normal "could not start" path instead of throwing.
+      return false;
+    }
     setState("recording");
     return true;
   }, [stream, isSupported, releaseUrl]);

@@ -88,25 +88,33 @@ export function detectPitch(
 
   if (bestLag < minLag || bestCorrelation < CLARITY_THRESHOLD) return null;
 
-  // Octave-error reduction: if a smaller lag correlates nearly as well,
-  // the true fundamental is likely at the smaller lag.
-  for (let lag = minLag; lag < bestLag; lag++) {
-    if (correlations[lag] > bestCorrelation * 0.92) {
-      bestLag = lag;
-      bestCorrelation = correlations[lag];
+  // The global-best lag can sit at a distant multiple of the true period
+  // (numerical ties at correlation ~1.0) and the raw curve is broad, so
+  // scanning nearby lags by threshold alone would bias the pitch sharp.
+  // Instead, take the FIRST local maximum whose correlation is close to
+  // the global best - this resolves octave errors and period-multiple
+  // ties without biasing the estimate.
+  let period = bestLag;
+  for (let lag = minLag + 1; lag < maxLag; lag++) {
+    if (
+      correlations[lag] > correlations[lag - 1] &&
+      correlations[lag] >= correlations[lag + 1] &&
+      correlations[lag] >= bestCorrelation * 0.93
+    ) {
+      period = lag;
       break;
     }
   }
 
   // Parabolic interpolation for sub-sample precision.
-  let refinedLag = bestLag;
-  const y1 = correlations[bestLag - 1] ?? bestCorrelation;
-  const y2 = correlations[bestLag];
-  const y3 = correlations[bestLag + 1] ?? bestCorrelation;
+  let refinedLag = period;
+  const y1 = correlations[period - 1] ?? correlations[period];
+  const y2 = correlations[period];
+  const y3 = correlations[period + 1] ?? correlations[period];
   const denom = y1 - 2 * y2 + y3;
   if (Math.abs(denom) > 1e-9) {
     const shift = (0.5 * (y1 - y3)) / denom;
-    if (Math.abs(shift) < 1) refinedLag = bestLag + shift;
+    if (Math.abs(shift) < 1) refinedLag = period + shift;
   }
 
   return {
